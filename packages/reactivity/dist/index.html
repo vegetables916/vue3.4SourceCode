@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Document</title>
+</head>
+<body>
+    <div id="app"></div>
+    <script type="module">
+        import { reactive,effect,ref,toRef,toRefs,proxyRefs,computed,watch,watchEffect} from "./reactivity.js";
+        // import { 
+        //     reactive,
+        //     effect,
+        //     ref,
+        //     toRef,
+        //     toRefs,
+        //     proxyRefs,
+        //     computed,
+        //     watch
+        // } from "../../../node_modules/vue/dist/vue.esm-browser.js";
+        // console.log(watch)
+
+        //computed计算属性
+        //computed执行后的结果是一个ref，不可变的
+        // const state = reactive({name:"jw"})
+        // debugger
+
+        // const sliasName = computed(()=>{
+        //     console.log("runner")
+        //     return "**"+state.name
+        // })
+
+        // const sliasName = computed({
+        //     get(oldValue){
+        //         console.log("runner",oldValue)
+        //         return "**"+state.name
+        //     },
+        //     set(v){
+        //         console.log(v)
+        //     }
+        // })
+
+        // console.log(sliasName)
+        // effect(()=>{
+        //     console.log(sliasName.value)
+        //     console.log(sliasName.value)
+        //     console.log(sliasName.value)
+        // })
+        // // debugger
+        // setTimeout(()=>{
+        //     state.name = "handsome jw"
+        //     // sliasName.value = "xxx"
+        // },2000)
+
+        //描述实现原理
+        //1.计算属性具备收集能力，可以收集对应的effect，收集的依赖变化后会触发effect重新执行
+        //2.计算属性维护了一个dirty属性，默认为true，稍后运行过一次会将dirty变为false
+        //3.计算属性也是effect，依赖的属性会收集这个计算属性，当前值变化后，会让computedEffect里面的dirty变为ture
+        const obj = reactive({name:'steadmanYan', age:21})
+        let c = computed(() => obj.age * 2);
+        effect(() => {
+            console.log(c.value)
+        })
+        setTimeout(()=>{
+            debugger
+            obj.age = 23;
+        },2000)
+    </script>
+</body>
+</html>

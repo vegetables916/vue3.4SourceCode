@@ -1,0 +1,29 @@
+{
+  "name": "vue3diceng",
+  "private": true,
+  "version": "1.0.0",
+  "description": "这是颜悔准备学vue3底层的第一个文件",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "dev": "node scripts/dev.js runtime-dom -f esm"
+  },
+  "type": "module",
+  "keywords": [
+    "关键字",
+    "xixi",
+    "vue3",
+    "so嘎"
+  ],
+  "author": "颜悔",
+  "license": "ISC",
+  "packageManager": "pnpm@10.18.3",
+  "dependencies": {
+    "vue": "^3.5.22"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.11",
+    "minimist": "^1.2.8",
+    "typescript": "^5.9.3"
+  }
+}
