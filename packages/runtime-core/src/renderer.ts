@@ -1,5 +1,6 @@
 import { ShapeFlags } from "../../shared/src/shapeFlags";
-import { isSameVnode } from "./createVnode";
+import { isSameVnode, Text } from "./createVnode";
+import getSequence from "./seq";
 
 export function createRenderer(renderOptions) {
     // core中不关心如何渲染
@@ -73,6 +74,7 @@ export function createRenderer(renderOptions) {
         }
     }
 
+    // vue3中分为两种 全量diff（递归diff）和快速diff（靶向更新）-> 基于模板编译的
     const patchKeyChildren = (c1, c2, el) => {
         // 比较两个儿子的差异来更新el
         // [a, b, c]
@@ -103,7 +105,6 @@ export function createRenderer(renderOptions) {
             e1--;
             e2--;
         }
-        console.log(i, e1, e2);// 2 5 4
         // 处理增加和删除的特殊情况
         if(i > e1){
             // 新的多
@@ -127,11 +128,16 @@ export function createRenderer(renderOptions) {
             let s1 = i;
             let s2 = i;
             const keyToNewIndexMap = new Map(); //做一个映射表用于快速查找，看老的是否在新的里面，没有就删除，有就更新
+            
+            let toBePatched = e2 - s2 + 1;  // 要倒序插入的个数
+
+            let newIndexToOldMapIndex = new Array(toBePatched).fill(0);
+            
+            // 根据新的节点，找到对应的老的位置
             for(let i = s2; i <= e2; i++){
                 const vnode = c2[i];
                 keyToNewIndexMap.set(vnode.key, i);
             }
-            console.log(keyToNewIndexMap)
 
             for(let i = s1; i <= e1; i++){
                 const vnode = c1[i];
@@ -140,14 +146,20 @@ export function createRenderer(renderOptions) {
                     //如果新的里面找不到，则说明老的有的要删除掉
                     unmount(vnode);
                 }else{
+                    // 比较前后节点的差异，更新属性和儿子
+                    newIndexToOldMapIndex[newIndex - s2] = i + 1;
                     patch(vnode, c2[newIndex], el); //复用
                 }
             }
             // 调整顺序
             // 按照新的队列倒序插入insertBefore 通过参照物往前面插入
             // 创建过程中，可能新的元素多，需要创建
-            let toBePatched = e2 - s2 + 1;  // 要倒序插入的个数
-            console.log(c2)
+
+            //先从索引为3的位置倒序插入
+
+            let increasingSeq = getSequence(newIndexToOldMapIndex);
+            let j = increasingSeq.length - 1;   // 索引
+
             for (let i = toBePatched - 1; i >= 0; i--){
                 let newIndex = s2 + i;  //h 对应的索引，找他的像一个元素作为参照物，来进行插入
                 let anchor = c2[newIndex + 1]?.el;
@@ -155,7 +167,11 @@ export function createRenderer(renderOptions) {
                 if(!vnode.el){
                     patch(null, vnode, el, anchor);
                 }else {
-                    hostInsert(vnode.el, el, anchor);
+                    if(i == increasingSeq[j]){
+                        j--;    // diff优化
+                    }else{
+                        hostInsert(vnode.el, el, anchor);
+                    }
                 }
             }
         }
@@ -223,6 +239,19 @@ export function createRenderer(renderOptions) {
         patchChildren(n1, n2, el);
     }
 
+    const processText = (n1, n2, container) => {
+        if(n1 == null){
+            // 1.虚拟节点要关联真实节点
+            // 2.将节点插入到页面中
+            hostInsert((n2.el = hostCreateText(n2.children)), container);
+        }else{
+            const el = (n2.el = n1.el);
+            if(n1.children !== n2.children){
+                hostSetText(el, n2.children);
+            }
+        }
+    }
+
     //渲染走这里，更新也走这里
     const patch = (n1, n2, container, anchor = null) => {
         if (n1 === n2) {
@@ -234,12 +263,19 @@ export function createRenderer(renderOptions) {
             unmount(n1);
             n1 = null;
         }
-        processElement(n1, n2, container, anchor);  // 对元素处理
+        const { type } = n2;
+        switch(type){
+            case Text:
+                processText(n1, n2, container);
+                break;
+            default:
+                processElement(n1, n2, container, anchor);  // 对元素处理
+        }
     }
 
     function unmount(vnode){
         hostRemove(vnode.el);
-        if(vnode.el) vnode.el = null;
+        vnode.el = null;
     }
 
     //多次调用render 会进行虚拟节点的比较，再进行更新
@@ -249,14 +285,16 @@ export function createRenderer(renderOptions) {
             if(container._vnode){
                 unmount(container._vnode);
             }
+        }else{
+            //将虚拟节点变成真实节点进行渲染
+            patch(container._vnode || null, vnode, container);
+            container._vnode = vnode;
         }
-        //将虚拟节点变成真实节点进行渲染
-        patch(container._vnode || null, vnode, container);
-
-        container._vnode = vnode;
-
     }
     return {
         render
     }
 }
+// unmount: 移除节点
+// patch: 虚拟节点变成真实节点进行渲染
+// processElement(n1, n2, container, anchor): 对元素进行处理，n1为老的虚拟节点，n2为新的，container为容器

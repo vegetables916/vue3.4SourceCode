@@ -4,7 +4,6 @@ import { createVnode, isVnode } from "./createVnode";
 
 export function h(type, propsOrChildren?, children?){
     let l = arguments.length;
-    
     if(l == 1){
         return createVnode(type, null);
     } else if(l === 2){

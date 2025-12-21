@@ -96,6 +96,7 @@ function isString(value) {
 }
 
 // packages/runtime-core/src/createVnode.ts
+var Text = Symbol("Text");
 function isVnode(value) {
   return value?.__v_isVnode;
 }
@@ -148,6 +149,48 @@ function h(type, propsOrChildren, children) {
     }
     return createVnode(type, propsOrChildren, children);
   }
+}
+
+// packages/runtime-core/src/seq.ts
+function getSequence(arr) {
+  const result = [0];
+  const p = result.slice(0);
+  const len = arr.length;
+  let start;
+  let end;
+  let middle;
+  for (let i = 0; i < len; i++) {
+    const arrI = arr[i];
+    if (arrI !== 0) {
+      let resultLastIndex = result[result.length - 1];
+      if (arr[resultLastIndex] < arrI) {
+        p[i] = result[result.length - 1];
+        result.push(i);
+        continue;
+      }
+    }
+    start = 0;
+    end = result.length - 1;
+    while (start < end) {
+      middle = (start + end) / 2 | 0;
+      if (arr[result[middle]] < arrI) {
+        start = middle + 1;
+      } else {
+        end = middle;
+      }
+    }
+    if (arrI < arr[result[start]]) {
+      p[i] = result[start - 1];
+      result[start] = i;
+    }
+  }
+  let l = result.length;
+  let last = result[l - 1];
+  while (l-- > 0) {
+    result[l] = last;
+    last = p[last];
+  }
+  return result;
 }
 
 // packages/runtime-core/src/renderer.ts
@@ -231,7 +274,6 @@ function createRenderer(renderOptions2) {
       e1--;
       e2--;
     }
-    console.log(i, e1, e2);
     if (i > e1) {
       if (i <= e2) {
         let nextPos = e2 + 1;
@@ -252,22 +294,24 @@ function createRenderer(renderOptions2) {
       let s1 = i;
       let s2 = i;
       const keyToNewIndexMap = /* @__PURE__ */ new Map();
+      let toBePatched = e2 - s2 + 1;
+      let newIndexToOldMapIndex = new Array(toBePatched).fill(0);
       for (let i2 = s2; i2 <= e2; i2++) {
         const vnode = c2[i2];
         keyToNewIndexMap.set(vnode.key, i2);
       }
-      console.log(keyToNewIndexMap);
       for (let i2 = s1; i2 <= e1; i2++) {
         const vnode = c1[i2];
         const newIndex = keyToNewIndexMap.get(vnode.key);
         if (newIndex == void 0) {
           unmount(vnode);
         } else {
+          newIndexToOldMapIndex[newIndex - s2] = i2 + 1;
           patch(vnode, c2[newIndex], el);
         }
       }
-      let toBePatched = e2 - s2 + 1;
-      console.log(c2);
+      let increasingSeq = getSequence(newIndexToOldMapIndex);
+      let j = increasingSeq.length - 1;
       for (let i2 = toBePatched - 1; i2 >= 0; i2--) {
         let newIndex = s2 + i2;
         let anchor = c2[newIndex + 1]?.el;
@@ -275,7 +319,11 @@ function createRenderer(renderOptions2) {
         if (!vnode.el) {
           patch(null, vnode, el, anchor);
         } else {
-          hostInsert(vnode.el, el, anchor);
+          if (i2 == increasingSeq[j]) {
+            j--;
+          } else {
+            hostInsert(vnode.el, el, anchor);
+          }
         }
       }
     }
@@ -316,6 +364,16 @@ function createRenderer(renderOptions2) {
     patchProps(oldProps, newProps, el);
     patchChildren(n1, n2, el);
   };
+  const processText = (n1, n2, container) => {
+    if (n1 == null) {
+      hostInsert(n2.el = hostCreateText(n2.children), container);
+    } else {
+      const el = n2.el = n1.el;
+      if (n1.children !== n2.children) {
+        hostSetText(el, n2.children);
+      }
+    }
+  };
   const patch = (n1, n2, container, anchor = null) => {
     if (n1 === n2) {
       return;
@@ -324,20 +382,28 @@ function createRenderer(renderOptions2) {
       unmount(n1);
       n1 = null;
     }
-    processElement(n1, n2, container, anchor);
+    const { type } = n2;
+    switch (type) {
+      case Text:
+        processText(n1, n2, container);
+        break;
+      default:
+        processElement(n1, n2, container, anchor);
+    }
   };
   function unmount(vnode) {
     hostRemove(vnode.el);
-    if (vnode.el) vnode.el = null;
+    vnode.el = null;
   }
   const render2 = (vnode, container) => {
     if (vnode === null) {
       if (container._vnode) {
         unmount(container._vnode);
       }
+    } else {
+      patch(container._vnode || null, vnode, container);
+      container._vnode = vnode;
     }
-    patch(container._vnode || null, vnode, container);
-    container._vnode = vnode;
   };
   return {
     render: render2
@@ -350,6 +416,7 @@ var render = (vnode, container) => {
   return createRenderer(renderOptions).render(vnode, container);
 };
 export {
+  Text,
   createRenderer,
   createVnode,
   h,
