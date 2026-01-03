@@ -1,6 +1,9 @@
+import { reactive } from "packages/reactivity/src/reactive";
 import { ShapeFlags } from "../../shared/src/shapeFlags";
-import { isSameVnode, Text } from "./createVnode";
+import { Fragment, isSameVnode, Text } from "./createVnode";
 import getSequence from "./seq";
+import { ReactiveEffect } from "packages/reactivity/src/effect";
+import { queueJob } from "./scheduler";
 
 export function createRenderer(renderOptions) {
     // core中不关心如何渲染
@@ -41,7 +44,7 @@ export function createRenderer(renderOptions) {
         if (shapeFlag & ShapeFlags.TEXT_CHILDREN) {
             hostSetElementText(el, children);
         } else if (shapeFlag & ShapeFlags.ARRAY_CHILDREN) {
-            mountChildren(children, el)
+            mountChildren(children, el);
         }
 
         hostInsert(el, container, anchor);
@@ -138,6 +141,7 @@ export function createRenderer(renderOptions) {
                 const vnode = c2[i];
                 keyToNewIndexMap.set(vnode.key, i);
             }
+            // console.log(keyToNewIndexMap)
 
             for(let i = s1; i <= e1; i++){
                 const vnode = c1[i];
@@ -156,7 +160,6 @@ export function createRenderer(renderOptions) {
             // 创建过程中，可能新的元素多，需要创建
 
             //先从索引为3的位置倒序插入
-
             let increasingSeq = getSequence(newIndexToOldMapIndex);
             let j = increasingSeq.length - 1;   // 索引
 
@@ -203,9 +206,7 @@ export function createRenderer(renderOptions) {
         }else{
             if(prevShapeFlag & ShapeFlags.ARRAY_CHILDREN){
                 if(shapeFlag & ShapeFlags.ARRAY_CHILDREN){
-                    // 3.新老都为数组
-
-
+                    // 3.新老都为数组,diff
                     patchKeyChildren(c1, c2, el);
                 }else{
                     // 4.老的是数组，新不是数组
@@ -252,6 +253,90 @@ export function createRenderer(renderOptions) {
         }
     }
 
+    const processFragment = (n1, n2, container) => {
+        if(n1 == null){
+            mountChildren(n2.children, container);
+        }else{
+            patchChildren(n1, n2, container);
+        }
+    }
+
+    // 初始化属性
+    const initProps = (instance, rawProps) => {
+        const props = {};
+        const attrs = {};
+        const propsOptions = instance.propsOptions || {};  //组件中定义的
+
+        if(rawProps){
+            for(let key in rawProps){   
+                //用所有的来分裂
+                const value = rawProps[key];  // value String | number
+                if(key in propsOptions){  // propsOptions[key] === value
+                    props[key] = value;   // 应为shollowreactive，props不需要深度监控，因为组件不能更改props
+                }else{
+                    attrs[key] = value;
+                }
+            }
+        }
+        instance.attrs = attrs;
+        instance.props = reactive(props);
+    };
+
+    const mountComponent = (vnode, container, anchor) => {
+        // 组件可以基于自己的状态重新渲染
+        const { data = () => {}, render, props: propsOptions = {} } = vnode.type;
+        const state = reactive(data()); // 组件的状态
+
+        const instance = {
+            state,  // 状态
+            vnode,  // 组件的虚拟节点
+            subTree: null, // 子树
+            isMounted: false, // 是否挂载完成
+            update: null, // 组建的更新的函数
+            props: {},
+            attrs: {},
+            propsOptions,
+            component: null,
+        };
+
+        // 根据propsOptions 来区分出 props，attrs
+        vnode.component = instance;
+        // 元素更新： n2.el = n1.el
+        // 组件更新： n2.subTree.el = n1.subTree.el ==> n2.component.subTree.el = n1.component.subTree.el
+        initProps(instance, vnode.props);
+        console.log(instance)
+        const componentUpdateFn = () => {
+            // 我们要区分，是第一次的还是之后的
+            if(!instance.isMounted){
+                const subTree = render.call(state, state);
+                patch(null, subTree, container, anchor);
+                instance.isMounted = true;
+                instance.subTree = subTree;
+            }else {
+                // 基于状态的组件更新
+                const subTree = render.call(state, state);
+                patch(instance.subTree, subTree, container, anchor);
+                instance.subTree = subTree;
+            }
+            
+        }
+
+        const effect = new ReactiveEffect(componentUpdateFn, () => queueJob(update));
+        const update = instance.update = () => effect.run();
+
+        update();
+       
+    }
+
+    const processComponent = (n1, n2, container, anchor) => {
+        if(n1 === null){
+            mountComponent(n2, container, anchor);
+        }else{
+            //组件的更新
+
+        }
+    }
+
     //渲染走这里，更新也走这里
     const patch = (n1, n2, container, anchor = null) => {
         if (n1 === n2) {
@@ -263,17 +348,29 @@ export function createRenderer(renderOptions) {
             unmount(n1);
             n1 = null;
         }
-        const { type } = n2;
+        const { type, shapeFlag } = n2;
         switch(type){
             case Text:
                 processText(n1, n2, container);
                 break;
+            case Fragment:
+                processFragment(n1, n2, container);
+                break;
             default:
-                processElement(n1, n2, container, anchor);  // 对元素处理
+                if(shapeFlag & ShapeFlags.ELEMENT){
+                    processElement(n1, n2, container, anchor);  // 对元素处理
+
+                }else if(shapeFlag & ShapeFlags.COMPONENT){
+                    // 对组件的处理，函数式组件（vue3中函数式组件已经废弃了，没有性能节约）
+                    processComponent(n1, n2, container, anchor);
+                }
         }
     }
 
     function unmount(vnode){
+        if(vnode.type === Fragment){
+            unmountChildren(vnode.children);
+        }
         hostRemove(vnode.el);
         vnode.el = null;
     }

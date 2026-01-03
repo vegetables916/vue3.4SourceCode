@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Document</title>
+</head>
+
+<body>
+    <div id="app"></div>
+    <script type="module">
+        // import {
+        //     createRenderer, 
+        //     render, 
+        //     h,
+        //     Text,
+        //     Fragment
+        // } from "../../../node_modules/vue/dist/vue.runtime.esm-browser.js"
+        import { render, h, Text, Fragment } from './runtime-dom.js';
+
+        // 属性 attrs(非响应式的) + props（响应式的）
+        // 所有属性 - propsOptions = attrs
+        const VueComponent = {
+            props: {    // defineProps()
+                name: String,
+                age: Number
+            },
+            render(proxy) {
+                console.log(proxy)
+                // this == 组件实例，内部不会通过类来产生实例了
+                return h("div", [
+                    h(Text, "my name is " + proxy.$attrs.name),
+                    h("a", proxy.$attrs.age)
+                ])
+            }
+        }
+        // 组件有两个虚拟节点组成
+        // 1. h(VueComponent) = vnode 产生的是组件内的虚拟节点
+        // 2. render函数返回的虚拟节点， 这个虚拟节点才是最终要渲染的内容 = subTree
+        render(h(VueComponent, {a: 1, b: 2, name: 'jw', age: 30}), app);
+    </script>
+</body>
+
+</html>

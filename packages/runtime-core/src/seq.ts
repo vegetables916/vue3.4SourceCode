@@ -1,4 +1,5 @@
 export default function getSequence(arr) {
+    console.log(arr)
     const result = [0];
     const p = result.slice(0);  // 用于存放索引的
     const len = arr.length;
@@ -34,6 +35,7 @@ export default function getSequence(arr) {
             result[start] = i;
         }
     }
+    console.log(result)
 
     // p为前驱节点的列表，需要根据最后一个节点做追溯
     let l = result.length;
