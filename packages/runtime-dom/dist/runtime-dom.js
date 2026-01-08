@@ -91,9 +91,14 @@ function patchProp(el, key, preValue, nextValue) {
 function isObject(value) {
   return typeof value === "object" && value !== null;
 }
+function isFunction(value) {
+  return typeof value === "function";
+}
 function isString(value) {
   return typeof value === "string";
 }
+var hasOwnProperty = Object.prototype.hasOwnProperty;
+var hasOwn = (value, key) => hasOwnProperty.call(value, key);
 
 // packages/runtime-core/src/createVnode.ts
 var Text = Symbol("Text");
@@ -150,6 +155,50 @@ function h(type, propsOrChildren, children) {
     }
     return createVnode(type, propsOrChildren, children);
   }
+}
+
+// packages/runtime-core/src/seq.ts
+function getSequence(arr) {
+  console.log(arr);
+  const result = [0];
+  const p = result.slice(0);
+  const len = arr.length;
+  let start;
+  let end;
+  let middle;
+  for (let i = 0; i < len; i++) {
+    const arrI = arr[i];
+    if (arrI !== 0) {
+      let resultLastIndex = result[result.length - 1];
+      if (arr[resultLastIndex] < arrI) {
+        p[i] = result[result.length - 1];
+        result.push(i);
+        continue;
+      }
+    }
+    start = 0;
+    end = result.length - 1;
+    while (start < end) {
+      middle = (start + end) / 2 | 0;
+      if (arr[result[middle]] < arrI) {
+        start = middle + 1;
+      } else {
+        end = middle;
+      }
+    }
+    if (arrI < arr[result[start]]) {
+      p[i] = result[start - 1];
+      result[start] = i;
+    }
+  }
+  console.log(result);
+  let l = result.length;
+  let last = result[l - 1];
+  while (l-- > 0) {
+    result[l] = last;
+    last = p[last];
+  }
+  return result;
 }
 
 // packages/reactivity/src/effect.ts
@@ -244,6 +293,26 @@ function triggerEffects(dep) {
   }
 }
 
+// packages/runtime-core/src/scheduler.ts
+var queue = [];
+var isFlushing = false;
+var resolvePromise = Promise.resolve();
+function queueJob(job) {
+  if (!queue.includes(job)) {
+    queue.push(job);
+  }
+  if (!isFlushing) {
+    isFlushing = true;
+    resolvePromise.then(() => {
+      isFlushing = false;
+      const copy = queue.slice(0);
+      queue.length = 0;
+      copy.forEach((job2) => job2());
+      copy.length = 0;
+    });
+  }
+}
+
 // packages/reactivity/src/reactiveEffect.ts
 var targetMap = /* @__PURE__ */ new WeakMap();
 var createDep = (cleanup, key) => {
@@ -323,68 +392,84 @@ function createReactiveObject(target) {
   return proxy;
 }
 
-// packages/runtime-core/src/seq.ts
-function getSequence(arr) {
-  console.log(arr);
-  const result = [0];
-  const p = result.slice(0);
-  const len = arr.length;
-  let start;
-  let end;
-  let middle;
-  for (let i = 0; i < len; i++) {
-    const arrI = arr[i];
-    if (arrI !== 0) {
-      let resultLastIndex = result[result.length - 1];
-      if (arr[resultLastIndex] < arrI) {
-        p[i] = result[result.length - 1];
-        result.push(i);
-        continue;
-      }
-    }
-    start = 0;
-    end = result.length - 1;
-    while (start < end) {
-      middle = (start + end) / 2 | 0;
-      if (arr[result[middle]] < arrI) {
-        start = middle + 1;
-      } else {
-        end = middle;
-      }
-    }
-    if (arrI < arr[result[start]]) {
-      p[i] = result[start - 1];
-      result[start] = i;
-    }
-  }
-  console.log(result);
-  let l = result.length;
-  let last = result[l - 1];
-  while (l-- > 0) {
-    result[l] = last;
-    last = p[last];
-  }
-  return result;
+// packages/runtime-core/src/component.ts
+function createComponentInstance(vnode) {
+  const instance = {
+    data: null,
+    // 状态
+    vnode,
+    // 组件的虚拟节点
+    subTree: null,
+    // 子树
+    isMounted: false,
+    // 是否挂载完成
+    update: null,
+    // 组建的更新的函数
+    props: {},
+    attrs: {},
+    propsOptions: vnode.type.props,
+    //用户声明的组件的属性
+    component: null,
+    proxy: null
+    //用来代理props，attrs，data，方便用户使用
+  };
+  return instance;
 }
-
-// packages/runtime-core/src/scheduler.ts
-var queue = [];
-var isFlushing = false;
-var resolvePromise = Promise.resolve();
-function queueJob(job) {
-  if (!queue.includes(job)) {
-    queue.push(job);
+var initProps = (instance, rawProps) => {
+  const props = {};
+  const attrs = {};
+  const propsOptions = instance.propsOptions || {};
+  if (rawProps) {
+    for (let key in rawProps) {
+      const value = rawProps[key];
+      if (key in propsOptions) {
+        props[key] = value;
+      } else {
+        attrs[key] = value;
+      }
+    }
   }
-  if (!isFlushing) {
-    isFlushing = true;
-    resolvePromise.then(() => {
-      isFlushing = false;
-      const copy = queue.slice(0);
-      queue.length = 0;
-      copy.forEach((job2) => job2());
-      copy.length = 0;
-    });
+  instance.attrs = attrs;
+  instance.props = reactive(props);
+};
+var publicProperty = {
+  $attrs: (instance) => instance.attrs
+  // ...
+};
+var handler = {
+  get(target, key) {
+    const { data, props } = target;
+    if (data && hasOwn(data, key)) {
+      return data[key];
+    } else if (props && hasOwn(props, key)) {
+      return props[key];
+    }
+    const getter = publicProperty[key];
+    if (getter) {
+      return getter(target);
+    }
+  },
+  set(target, key, value) {
+    const { data, props } = target;
+    if (data && hasOwn(data, key)) {
+      data[key] = value;
+    } else if (props && hasOwn(props, key)) {
+      console.warn("props are readonly");
+      return false;
+    }
+    return true;
   }
+};
+function setupComponent(instance) {
+  const { vnode } = instance;
+  initProps(instance, vnode.props);
+  instance.proxy = new Proxy(instance, handler);
+  const { data, render: render2 } = vnode.type;
+  if (data && !isFunction(data)) return console.warn("data option must be a function");
+  else if (data) {
+    instance.data = reactive(data.call(instance.proxy));
+  }
+  instance.render = render2;
 }
 
 // packages/runtime-core/src/renderer.ts
@@ -575,54 +660,16 @@ function createRenderer(renderOptions2) {
       patchChildren(n1, n2, container);
     }
   };
-  const initProps = (instance, rawProps) => {
-    const props = {};
-    const attrs = {};
-    const propsOptions = instance.propsOptions || {};
-    if (rawProps) {
-      for (let key in rawProps) {
-        const value = rawProps[key];
-        if (key in propsOptions) {
-          props[key] = value;
-        } else {
-          attrs[key] = value;
-        }
-      }
-    }
-    instance.attrs = attrs;
-    instance.props = reactive(props);
-  };
-  const mountComponent = (vnode, container, anchor) => {
-    const { data = () => {
-    }, render: render3, props: propsOptions = {} } = vnode.type;
-    const state = reactive(data());
-    const instance = {
-      state,
-      // 状态
-      vnode,
-      // 组件的虚拟节点
-      subTree: null,
-      // 子树
-      isMounted: false,
-      // 是否挂载完成
-      update: null,
-      // 组建的更新的函数
-      props: {},
-      attrs: {},
-      propsOptions,
-      component: null
-    };
-    vnode.component = instance;
-    initProps(instance, vnode.props);
-    console.log(instance);
+  function setupRenderEffect(instance, container, anchor) {
+    const { render: render3 } = instance;
     const componentUpdateFn = () => {
       if (!instance.isMounted) {
-        const subTree = render3.call(state, state);
+        const subTree = render3.call(instance.proxy, instance.proxy);
         patch(null, subTree, container, anchor);
         instance.isMounted = true;
         instance.subTree = subTree;
       } else {
-        const subTree = render3.call(state, state);
+        const subTree = render3.call(instance.proxy, instance.proxy);
         patch(instance.subTree, subTree, container, anchor);
         instance.subTree = subTree;
       }
@@ -630,11 +677,17 @@ function createRenderer(renderOptions2) {
     const effect = new ReactiveEffect(componentUpdateFn, () => queueJob(update));
     const update = instance.update = () => effect.run();
     update();
+  }
+  const mountComponent = (vnode, container, anchor) => {
+    const instance = vnode.component = createComponentInstance(vnode);
+    setupComponent(instance);
+    setupRenderEffect(instance, container, anchor);
   };
   const processComponent = (n1, n2, container, anchor) => {
     if (n1 === null) {
       mountComponent(n2, container, anchor);
     } else {
+      debugger;
     }
   };
   const patch = (n1, n2, container, anchor = null) => {

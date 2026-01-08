@@ -1,9 +1,9 @@
-import { reactive } from "packages/reactivity/src/reactive";
 import { ShapeFlags } from "../../shared/src/shapeFlags";
 import { Fragment, isSameVnode, Text } from "./createVnode";
 import getSequence from "./seq";
 import { ReactiveEffect } from "packages/reactivity/src/effect";
 import { queueJob } from "./scheduler";
+import { createComponentInstance, setupComponent } from "./component";
 
 export function createRenderer(renderOptions) {
     // core中不关心如何渲染
@@ -261,71 +261,46 @@ export function createRenderer(renderOptions) {
         }
     }
 
-    // 初始化属性
-    const initProps = (instance, rawProps) => {
-        const props = {};
-        const attrs = {};
-        const propsOptions = instance.propsOptions || {};  //组件中定义的
-
-        if(rawProps){
-            for(let key in rawProps){   
-                //用所有的来分裂
-                const value = rawProps[key];  // value String | number
-                if(key in propsOptions){  // propsOptions[key] === value
-                    props[key] = value;   // 应为shollowreactive，props不需要深度监控，因为组件不能更改props
-                }else{
-                    attrs[key] = value;
-                }
-            }
-        }
-        instance.attrs = attrs;
-        instance.props = reactive(props);
-    };
-
-    const mountComponent = (vnode, container, anchor) => {
-        // 组件可以基于自己的状态重新渲染
-        const { data = () => {}, render, props: propsOptions = {} } = vnode.type;
-        const state = reactive(data()); // 组件的状态
-
-        const instance = {
-            state,  // 状态
-            vnode,  // 组件的虚拟节点
-            subTree: null, // 子树
-            isMounted: false, // 是否挂载完成
-            update: null, // 组建的更新的函数
-            props: {},
-            attrs: {},
-            propsOptions,
-            component: null,
-        };
-
-        // 根据propsOptions 来区分出 props，attrs
-        vnode.component = instance;
-        // 元素更新： n2.el = n1.el
-        // 组件更新： n2.subTree.el = n1.subTree.el ==> n2.component.subTree.el = n1.component.subTree.el
-        initProps(instance, vnode.props);
-        console.log(instance)
+    function setupRenderEffect(instance, container, anchor){
+        const {render} = instance;
         const componentUpdateFn = () => {
             // 我们要区分，是第一次的还是之后的
-            if(!instance.isMounted){
-                const subTree = render.call(state, state);
+            if (!instance.isMounted) {
+                const subTree = render.call(instance.proxy, instance.proxy);
                 patch(null, subTree, container, anchor);
                 instance.isMounted = true;
                 instance.subTree = subTree;
-            }else {
+            } else {
                 // 基于状态的组件更新
-                const subTree = render.call(state, state);
+                const subTree = render.call(instance.proxy, instance.proxy);
                 patch(instance.subTree, subTree, container, anchor);
                 instance.subTree = subTree;
             }
-            
         }
 
         const effect = new ReactiveEffect(componentUpdateFn, () => queueJob(update));
         const update = instance.update = () => effect.run();
-
         update();
+    }
+
+    const mountComponent = (vnode, container, anchor) => {
+
+        // 1. 先创建组件实例
+        // 2. 给实例属性赋值
+        // 3. 创建一个effect
+        
+        const instance = vnode.component = createComponentInstance(vnode);
+
+        // 2. 给实例赋值属性
+        setupComponent(instance);
+
+        // 组件可以基于自己的状态重新渲染
        
+        // 根据propsOptions 来区分出 props，attrs
+        // 元素更新： n2.el = n1.el
+        // 组件更新： n2.subTree.el = n1.subTree.el ==> n2.component.subTree.el = n1.component.subTree.el
+         
+        setupRenderEffect(instance, container, anchor);
     }
 
     const processComponent = (n1, n2, container, anchor) => {
@@ -333,7 +308,7 @@ export function createRenderer(renderOptions) {
             mountComponent(n2, container, anchor);
         }else{
             //组件的更新
-
+            debugger
         }
     }
 

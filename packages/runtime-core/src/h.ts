@@ -14,7 +14,7 @@ export function h(type, propsOrChildren?, children?){
                 // h('div', h('a'))
                 return createVnode(type, null, [propsOrChildren]);
             }else {
-                // 属性
+                // 属性 
                 return createVnode(type, propsOrChildren);
             }
         }
