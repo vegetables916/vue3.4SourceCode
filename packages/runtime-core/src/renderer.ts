@@ -261,6 +261,12 @@ export function createRenderer(renderOptions) {
         }
     }
 
+    const updateComponentPreRender = (instance, next) => {
+        instance.next = null;
+        instance.vnode = next;  // instance.props
+        updateProps(instance, instance.props, next.props);
+    }
+
     function setupRenderEffect(instance, container, anchor){
         const {render} = instance;
         const componentUpdateFn = () => {
@@ -268,10 +274,19 @@ export function createRenderer(renderOptions) {
             if (!instance.isMounted) {
                 const subTree = render.call(instance.proxy, instance.proxy);
                 patch(null, subTree, container, anchor);
+                // 我加的
+                instance.vnode.el = container;
                 instance.isMounted = true;
                 instance.subTree = subTree;
             } else {
                 // 基于状态的组件更新
+                const {next} = instance;
+                if(next){
+                    // 更新属性和插槽
+                    updateComponentPreRender(instance, next);
+                    // slots, props
+                }
+
                 const subTree = render.call(instance.proxy, instance.proxy);
                 patch(instance.subTree, subTree, container, anchor);
                 instance.subTree = subTree;
@@ -303,12 +318,66 @@ export function createRenderer(renderOptions) {
         setupRenderEffect(instance, container, anchor);
     }
 
+    const hasPropsChange = (prevProps, nextProps) => {
+        let nKeys = Object.keys(nextProps);
+        if (nKeys.length !== Object.keys(prevProps).length) {
+            return true;
+        }
+        for(let i=0;i<nKeys.length;i++){
+            const key = nKeys[i];
+            
+            if(nextProps[key] !== prevProps[key]){
+                return true;
+            }
+        }
+        return false;
+    }
+
+    const updateProps = (instance, prevProps, nextProps) => {
+        if(hasPropsChange(prevProps, nextProps)){
+            
+            for(let key in nextProps){  // 看属性是否存在变化
+                // 用新的覆盖掉所有老的
+                instance.props[key] = nextProps[key];
+            }
+
+            for(let key in instance.props){
+                // 删除老的多余的
+                if(!(key in nextProps)){
+                    delete instance.props[key];
+                }
+            }
+        }
+    }
+
+    const shouldComponentUpdate = (n1, n2) => {
+        const {props: prevProps, children: prevChildren} = n1;
+        const {props: nextProps, children: nextChildren} = n2;
+        if(prevChildren || nextChildren) return true; //有插槽直接走重新渲染即可
+
+        if(prevProps === nextProps) return false;
+
+        // 如果属性不一致，则更新
+        return hasPropsChange(prevProps, nextProps);
+        // updateProps(instance, prevProps, nextProps);  // children,对插槽更新，留下悬念
+    }
+
+    const updateComponent = (n1, n2) => {
+        const instance = n2.component = n1.component;   // 复用组件的实例
+        if (shouldComponentUpdate(n1, n2)) {
+            instance.next = n2; // 如果调用update有next属性，说明是属性更新，插槽更新
+            instance.update(); // 让更新逻辑统一
+        }
+    }
+        
+
     const processComponent = (n1, n2, container, anchor) => {
         if(n1 === null){
             mountComponent(n2, container, anchor);
         }else{
-            //组件的更新
-            debugger
+            // 组件的更新
+            // instance.props.address = '上海'
+            updateComponent(n1, n2);
         }
     }
 

@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Document</title>
+</head>
+
+<body>
+    <div id="app"></div>
+    <script type="module">
+        import {
+            createRenderer, 
+            render, 
+            h,
+            Text,
+            Fragment
+        } from "../../../node_modules/vue/dist/vue.runtime.esm-browser.js"
+        // import { render, h, Text, Fragment } from './runtime-dom.js';
+
+        // setup函数，每个组件只会执行一次，可以放入我们的composition API reactive ref
+        // 解决反复横跳问题
+        // setup可以返回render函数
+
+        const VueComponent = {
+            setup(props, {emit, attrs, expose, slots}) {
+                console.log(props, emit, attrs, expose, slots);
+                return () => {
+                    return h('div', 'abc');
+                }
+            },
+            render() {
+                return h('div', 'ccc')
+            }
+        }
+
+        render(h(VueComponent, {}), app)
+    </script>
+</body>
+
+</html>
