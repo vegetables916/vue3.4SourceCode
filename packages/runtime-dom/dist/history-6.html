@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Document</title>
+</head>
+
+<body>
+    <div id="app"></div>
+    <script type="module">
+        // import {
+        //     createRenderer,
+        //     render,
+        //     h,
+        //     Text,
+        //     Fragment,
+        //     ref,
+        //     onMounted,
+        //     onBeforeMount,
+        //     onBeforeUpdate,
+        //     onUpdated,
+        // } from "../../../node_modules/vue/dist/vue.runtime.esm-browser.js"
+        import { 
+            render, 
+            h, 
+            Text, 
+            Fragment, 
+            ref, 
+            onMounted,
+            onBeforeMount,
+            onBeforeUpdate,
+            onUpdated, 
+            getCurrentInstance
+        } from './runtime-dom.js';
+
+        function parentHook(){
+            onBeforeMount(() => {
+                const instance = getCurrentInstance();
+                console.log('parent before mount', instance);
+            });
+            onMounted(() => {
+                console.log('parent mounted');
+            });
+            onBeforeUpdate(() => {
+                console.log('parent before update');
+            });
+            onUpdated(() => {
+                console.log('parent update');
+            });
+        }
+
+        // 父初始化 =》 子初始化 =》 父完成
+        // 父更新 =》 子更新 =》 子完成 =》 父完成
+
+        const My = {
+            props: {
+                value: String,
+            },
+
+            // instance
+
+            setup(props, { emit, attrs, expose, slots }) {
+                console.log('setup');
+                console.log(getCurrentInstance(),"child");
+                // instance和钩子 关联在一起，在特定的实际调用对应的钩子
+                onBeforeMount(() => {
+                    console.log(getCurrentInstance(), "child bug");
+                    console.log('child before mount');
+                });
+                onMounted(() => {
+                    console.log('child mounted');
+                });
+                onBeforeUpdate(() => {
+                    console.log('child before update');
+                });
+                onUpdated(() => {
+                    console.log('child update');
+                });
+                return () => {
+                    return h('div', props.value);
+                }
+            },
+        }
+        const VueComponent = {
+            setup(props, { emit, attrs, expose, slots }) {
+                console.log('setup');
+                console.log(getCurrentInstance(), "parent");
+                // instance和钩子 关联在一起，在特定的实际调用对应的钩子
+                
+                const val = ref("a");
+                setTimeout(() => {
+                    val.value = 'b';
+                }, 1000);
+
+                parentHook();
+                return () => {
+                    return h(My, {value: val.value});
+                }
+            },
+        }
+        render(h(VueComponent, {}), app);
+    </script>
+</body>
+
+</html>

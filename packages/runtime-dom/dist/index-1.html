@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Document</title>
+</head>
+
+<body>
+    <div id="app"></div>
+    <script type="module">
+        // import {
+        //     createRenderer,
+        //     render,
+        //     h,
+        //     Text,
+        //     Fragment,
+        //     ref,
+        //     onMounted,
+        //     onBeforeMount,
+        //     onBeforeUpdate,
+        //     onUpdated,
+        // } from "../../../node_modules/vue/dist/vue.runtime.esm-browser.js"
+        import {
+            render,
+            h,
+            Text,
+            Fragment,
+            ref,
+            onMounted,
+            onBeforeMount,
+            onBeforeUpdate,
+            onUpdated,
+            getCurrentInstance
+        } from './runtime-dom.js';
+
+        // 父初始化 =》 子初始化 =》 父完成
+        // 父更新 =》 子更新 =》 子完成 =》 父完成
+
+        const My = {
+            props: {
+                a: Number,
+            },
+            setup(props, {emit, expose, slots, attrs}){
+                // expose({
+                //     a: 200,
+                // });
+                return () => {
+                    return h('div', attrs);
+                }
+            }
+        }
+        const VueComponent = {
+            setup(props, { emit, attrs, expose, slots }) {
+                const comp = ref(null);
+                // 1. 内部 如果ref放到组件上，指代的是组件实例，如果当前组件有expose 则是expose
+                // 2. 如果放到dom元素上指代的就是dom元素
+                onMounted(() => {
+                    console.log(comp.value);
+                });
+                return () => {
+                    return h(My, { ref: comp, a: 100 });
+                }
+            },
+        }
+        render(h(VueComponent, {}), app);
+    </script>
+</body>
+
+</html>

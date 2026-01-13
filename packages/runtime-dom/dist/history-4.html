@@ -15,23 +15,27 @@
             render, 
             h,
             Text,
-            Fragment
+            Fragment,
+            ref
         } from "../../../node_modules/vue/dist/vue.runtime.esm-browser.js"
-        // import { render, h, Text, Fragment } from './runtime-dom.js';
-
+        // import { render, h, Text, Fragment, ref } from './runtime-dom.js';
         // setup函数，每个组件只会执行一次，可以放入我们的composition API reactive ref
         // 解决反复横跳问题
         // setup可以返回render函数
 
         const VueComponent = {
             setup(props, {emit, attrs, expose, slots}) {
-                console.log(props, emit, attrs, expose, slots);
-                return () => {
-                    return h('div', 'abc');
+                // setup可以返回函数，也可以返回对象
+                let a = ref(1);
+                setTimeout(() => {
+                    a.value = 2;
+                }, 1000);
+                return {
+                    a: a
                 }
             },
-            render() {
-                return h('div', 'ccc')
+            render(proxy) {
+                return h('div', proxy.a)
             }
         }
 

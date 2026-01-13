@@ -1,7 +1,9 @@
+import { ShapeFlags } from "@vue/shared";
 import { hasOwn, isFunction } from "@vue/shared";
 import { reactive } from "packages/reactivity/src/reactive";
+import { proxyRefs } from "packages/reactivity/src/ref";
 
-export function createComponentInstance(vnode){
+export function createComponentInstance(vnode, parent){
     const instance = {
             data: null,  // 状态
             vnode,  // 组件的虚拟节点
@@ -9,10 +11,16 @@ export function createComponentInstance(vnode){
             isMounted: false, // 是否挂载完成
             update: null, // 组建的更新的函数
             props: {},
-            attrs: {},                                                                                                                            
+            attrs: {}, 
+            slots: {},  // 插槽                                                                                                                 
             propsOptions: vnode.type.props, //用户声明的组件的属性
             component: null,
             proxy: null, //用来代理props，attrs，data，方便用户使用
+            setupState: null,
+            exposed: null,
+            parent,
+            // 所有的组件provides都一样
+            provides: parent ? parent.provides : Object.create(null),
         };
         return instance;
 }
@@ -40,17 +48,20 @@ const initProps = (instance, rawProps) => {
 
 const publicProperty = {
     $attrs: (instance) => instance.attrs,
+    $slots: (instance) => instance.slots,
     // ...
 }
 
 const handler = {
     get(target, key) {
-        const { data, props } = target;
+        const { data, props, setupState } = target;
 
         if (data && hasOwn(data, key)) {
             return data[key];
         } else if (props && hasOwn(props, key)) {
             return props[key];
+        }else if(setupState && hasOwn(setupState, key)){
+            return setupState[key];
         }
         const getter = publicProperty[key]; // 通过不同的策略来访问对应的方法
         if (getter) {
@@ -60,7 +71,7 @@ const handler = {
         // proxy.name -> state.name
     },
     set(target, key, value) {
-        const { data, props } = target;
+        const { data, props, setupState } = target;
         if (data && hasOwn(data, key)) {
             data[key] = value;
         } else if (props && hasOwn(props, key)) {
@@ -68,8 +79,18 @@ const handler = {
             // 我们用户可以修改属性中的嵌套属性（内部不会报错，但是不合法）
             console.warn("props are readonly");
             return false;
+        } else if (setupState && hasOwn(setupState, key)) {
+            setupState[key] = value;
         }
         return true;
+    }
+}
+
+export function initSolts(instance, children){
+    if(instance.vnode.shapeFlag & ShapeFlags.SLOTS_CHILDREN){
+        instance.slots = children;
+    }else {
+        instance.slots = {};
     }
 }
 
@@ -77,13 +98,54 @@ export function setupComponent(instance){
     const {vnode} = instance;
     // 赋值属性
     initProps(instance, vnode.props);
+    initSolts(instance, vnode.children);
     // 赋值代理对象
     instance.proxy = new Proxy(instance, handler);
-    const {data, render} = vnode.type;
+    const {data, render, setup} = vnode.type;
+
+    if(setup){
+        const setupContext = {
+            slots: instance.slots,
+            attrs: instance.attrs,
+            expose(value){
+                instance.exposed = value;
+            },
+            emit(event, ...payload){
+                // onMyEvent
+                const eventName = `on${event[0].toUpperCase() + event.slice(1)}`;
+                const handler = instance.vnode.props[eventName];
+                handler && handler(...payload);
+            }
+        };
+
+        setCurrentInstance(instance);
+        const setupResult = setup(instance.props, setupContext);
+        unsetCurrentInstance();
+
+        if(isFunction(setupResult)){
+            instance.render = setupResult;
+        }else{
+            instance.setupState = proxyRefs(setupResult);
+        }
+    }
+
     if(data && !isFunction(data)) return console.warn('data option must be a function');
     else if(data){
         // data中可以拿到props
         instance.data = reactive(data.call(instance.proxy));
     }
-    instance.render = render;
+    if(!instance.render){   // 没有render用自己的render
+        instance.render = render;
+    }
+}
+
+export let currentInstance = null;
+export const getCurrentInstance = () => {
+    return currentInstance;
+}
+export const setCurrentInstance = (instance) => {
+    currentInstance = instance;
+}
+export const unsetCurrentInstance = () => {
+    currentInstance = null;
 }

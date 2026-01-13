@@ -1,9 +1,12 @@
 import { ShapeFlags } from "../../shared/src/shapeFlags";
-import { Fragment, isSameVnode, Text } from "./createVnode";
+import { createVnode, Fragment, isSameVnode, Text } from "./createVnode";
 import getSequence from "./seq";
 import { ReactiveEffect } from "packages/reactivity/src/effect";
 import { queueJob } from "./scheduler";
 import { createComponentInstance, setupComponent } from "./component";
+import { invokeArray } from "./apiLifecycle";
+import { isRef } from "packages/reactivity/src/ref";
+import { useCssModule } from "vue/dist/vue.mjs";
 
 export function createRenderer(renderOptions) {
     // core中不关心如何渲染
@@ -20,14 +23,24 @@ export function createRenderer(renderOptions) {
         patchProp: hostPatchProp,
     } = renderOptions;
 
-    const mountChildren = (children, container) => {
+    const normalize = (children) => {
+        for (let i = 0; i < children.length; i++) {
+            if (typeof children[i] === 'string' || typeof children[i] === 'number') {
+                children[i] = createVnode(Text, null, String(children[i]));
+            }
+        }
+        return children;
+    }
+
+    const mountChildren = (children, container, parentComponent) => {
+        normalize(children);
         for (let i = 0; i < children.length; i++) {
             // children[i]可能是纯文本
-            patch(null, children[i], container);
+            patch(null, children[i], container, parentComponent);
         }
     }
 
-    const mountElement = (vnode, container, anchor) => {
+    const mountElement = (vnode, container, anchor, parentComponent) => {
         // console.log(vnode)
         const { type, children, props, shapeFlag } = vnode;
 
@@ -44,18 +57,18 @@ export function createRenderer(renderOptions) {
         if (shapeFlag & ShapeFlags.TEXT_CHILDREN) {
             hostSetElementText(el, children);
         } else if (shapeFlag & ShapeFlags.ARRAY_CHILDREN) {
-            mountChildren(children, el);
+            mountChildren(children, el, parentComponent);
         }
 
         hostInsert(el, container, anchor);
     }
 
-    const processElement = (n1, n2, container, anchor) => {
+    const processElement = (n1, n2, container, anchor, parentComponent) => {
         if (n1 === null) {
             //初始化操作
-            mountElement(n2, container, anchor);
+            mountElement(n2, container, anchor, parentComponent);
         } else {
-            patchElement(n1, n2, container);
+            patchElement(n1, n2, container, parentComponent);
         }
     }
 
@@ -181,9 +194,9 @@ export function createRenderer(renderOptions) {
 
     }
 
-    const patchChildren = (n1, n2, el) => {
+    const patchChildren = (n1, n2, el, parentComponent) => {
         const c1 = n1.children;
-        const c2 = n2.children;
+        const c2 = normalize(n2.children);
         const prevShapeFlag = n1.shapeFlag;
         const shapeFlag = n2.shapeFlag;
 
@@ -221,14 +234,14 @@ export function createRenderer(renderOptions) {
                 // 6.老为文本，新为数组
                 // 看似执行5，实则全在计算中
                 if(shapeFlag & ShapeFlags.ARRAY_CHILDREN){
-                    mountChildren(c2, el);
+                    mountChildren(c2, el, parentComponent);
                 }
             }
         }
 
     }
 
-    const patchElement = (n1, n2, container) => {
+    const patchElement = (n1, n2, container, parentComponent) => {
         // 1.比较元素的差异，需要复用dom元素
         // 2.比较属性和元素的子节点
         let el = n2.el = n1.el; // 对dom元素的复用
@@ -237,7 +250,7 @@ export function createRenderer(renderOptions) {
 
         // hostPatchProp只针对某个属性来处理 class | style | event | attr
         patchProps(oldProps, newProps, el);
-        patchChildren(n1, n2, el);
+        patchChildren(n1, n2, el, parentComponent);
     }
 
     const processText = (n1, n2, container) => {
@@ -253,11 +266,11 @@ export function createRenderer(renderOptions) {
         }
     }
 
-    const processFragment = (n1, n2, container) => {
+    const processFragment = (n1, n2, container, parentComponent) => {
         if(n1 == null){
-            mountChildren(n2.children, container);
+            mountChildren(n2.children, container, parentComponent);
         }else{
-            patchChildren(n1, n2, container);
+            patchChildren(n1, n2, container, parentComponent);
         }
     }
 
@@ -267,29 +280,53 @@ export function createRenderer(renderOptions) {
         updateProps(instance, instance.props, next.props);
     }
 
+    function renderComponent(instance) {
+        // attrs, props
+        const { render, vnode, proxy, props, attrs } = instance;
+        if(vnode.shapeFlag & ShapeFlags.STATEFUL_COMPONENT){
+            return render.call(proxy, proxy);  
+        }else {
+            return vnode.type(attrs);   // 函数式组件
+        }
+    }
+
     function setupRenderEffect(instance, container, anchor){
-        const {render} = instance;
         const componentUpdateFn = () => {
             // 我们要区分，是第一次的还是之后的
+            const { bm, m } = instance;
             if (!instance.isMounted) {
-                const subTree = render.call(instance.proxy, instance.proxy);
-                patch(null, subTree, container, anchor);
+                if(bm){
+                   invokeArray(bm); 
+                }
+                const subTree = renderComponent(instance);
+                patch(null, subTree, container, anchor, instance);
                 // 我加的
-                instance.vnode.el = container;
+                // instance.vnode.el = container;
                 instance.isMounted = true;
                 instance.subTree = subTree;
+                if(m){
+                    invokeArray(m);
+                }
             } else {
                 // 基于状态的组件更新
-                const {next} = instance;
+                const {next, bu, u} = instance;
                 if(next){
                     // 更新属性和插槽
                     updateComponentPreRender(instance, next);
                     // slots, props
                 }
 
-                const subTree = render.call(instance.proxy, instance.proxy);
-                patch(instance.subTree, subTree, container, anchor);
+                if(bu){
+                    invokeArray(bu);
+                }
+
+                const subTree = renderComponent(instance);
+                patch(instance.subTree, subTree, container, anchor, instance);
                 instance.subTree = subTree;
+
+                if(u){
+                    invokeArray(u);
+                }
             }
         }
 
@@ -298,13 +335,13 @@ export function createRenderer(renderOptions) {
         update();
     }
 
-    const mountComponent = (vnode, container, anchor) => {
+    const mountComponent = (vnode, container, anchor, parentComponent) => {
 
         // 1. 先创建组件实例
         // 2. 给实例属性赋值
         // 3. 创建一个effect
         
-        const instance = vnode.component = createComponentInstance(vnode);
+        const instance = vnode.component = createComponentInstance(vnode, parentComponent);
 
         // 2. 给实例赋值属性
         setupComponent(instance);
@@ -371,9 +408,9 @@ export function createRenderer(renderOptions) {
     }
         
 
-    const processComponent = (n1, n2, container, anchor) => {
+    const processComponent = (n1, n2, container, anchor, parentComponent) => {
         if(n1 === null){
-            mountComponent(n2, container, anchor);
+            mountComponent(n2, container, anchor, parentComponent);
         }else{
             // 组件的更新
             // instance.props.address = '上海'
@@ -382,7 +419,7 @@ export function createRenderer(renderOptions) {
     }
 
     //渲染走这里，更新也走这里
-    const patch = (n1, n2, container, anchor = null) => {
+    const patch = (n1, n2, container, anchor = null, parentComponent = null) => {
         if (n1 === n2) {
             //两次渲染同一个元素，直接跳过
             return;
@@ -392,31 +429,60 @@ export function createRenderer(renderOptions) {
             unmount(n1);
             n1 = null;
         }
-        const { type, shapeFlag } = n2;
+        const { type, shapeFlag, ref } = n2;
         switch(type){
             case Text:
                 processText(n1, n2, container);
                 break;
             case Fragment:
-                processFragment(n1, n2, container);
+                processFragment(n1, n2, container, parentComponent);
                 break;
             default:
                 if(shapeFlag & ShapeFlags.ELEMENT){
-                    processElement(n1, n2, container, anchor);  // 对元素处理
-
-                }else if(shapeFlag & ShapeFlags.COMPONENT){
+                    processElement(n1, n2, container, anchor, parentComponent);  // 对元素处理   
+                } else if (shapeFlag & ShapeFlags.TELEPORT) {
+                    type.process(n1, n2, container, anchor, parentComponent, {
+                        mountChildren,
+                        patchChildren,
+                        move(vnode, container, anchor) {
+                            // 此方法可以将组件或者dom元素移动到指定的位置
+                            hostInsert(
+                                vnode.component ? vnode.component.subTree.el : vnode.el,
+                                container,
+                                anchor,
+                            );
+                        }
+                    });
+                } else if(shapeFlag & ShapeFlags.COMPONENT){
                     // 对组件的处理，函数式组件（vue3中函数式组件已经废弃了，没有性能节约）
-                    processComponent(n1, n2, container, anchor);
+                    processComponent(n1, n2, container, anchor, parentComponent);
                 }
+        }
+        if(ref !== null){
+            // n2是dom还是组件，还是组件有expose
+            setRef(ref, n2);
+        }
+    }
+
+    function setRef(rawRef, vnode) {
+        let value = vnode.shapeFlag & ShapeFlags.STATEFUL_COMPONENT ? vnode.component.exposed || vnode.component.proxy : vnode.el;
+        if(isRef(rawRef)){
+            rawRef.value = value;
         }
     }
 
     function unmount(vnode){
+        const {shapeFlag} = vnode;
         if(vnode.type === Fragment){
             unmountChildren(vnode.children);
+        }else if(shapeFlag & ShapeFlags.COMPONENT){
+            unmount(vnode.component.subTree);
+        }else if(shapeFlag & ShapeFlags.TELEPORT){
+            vnode.type.remove(vnode, unmountChildren);
+        }else{
+            hostRemove(vnode.el);
+            vnode.el = null;
         }
-        hostRemove(vnode.el);
-        vnode.el = null;
     }
 
     //多次调用render 会进行虚拟节点的比较，再进行更新
