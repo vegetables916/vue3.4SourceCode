@@ -42,7 +42,7 @@ export function createRenderer(renderOptions) {
 
     const mountElement = (vnode, container, anchor, parentComponent) => {
         // console.log(vnode)
-        const { type, children, props, shapeFlag } = vnode;
+        const { type, children, props, shapeFlag, transition } = vnode;
 
         // 第一次渲染的时候让虚拟节点和真实的dom创建关联 vnode.el = 真实dom
         // 第二次渲染新的vnode，可以和上一次的vnode做比对，之后更新对应的el元素，可以后续再复用这个dom元素
@@ -60,7 +60,15 @@ export function createRenderer(renderOptions) {
             mountChildren(children, el, parentComponent);
         }
 
+        if(transition){
+            transition.beforeEnter(el);
+        }
+
         hostInsert(el, container, anchor);
+
+        if (transition) {
+            transition.enter(el);
+        }
     }
 
     const processElement = (n1, n2, container, anchor, parentComponent) => {
@@ -278,15 +286,17 @@ export function createRenderer(renderOptions) {
         instance.next = null;
         instance.vnode = next;  // instance.props
         updateProps(instance, instance.props, next.props);
+        // 组件更新的时候 需要更新插槽
+        Object.assign(instance.slots, next.children);
     }
 
     function renderComponent(instance) {
         // attrs, props
-        const { render, vnode, proxy, props, attrs } = instance;
+        const { render, vnode, proxy, props, attrs, slots } = instance;
         if(vnode.shapeFlag & ShapeFlags.STATEFUL_COMPONENT){
             return render.call(proxy, proxy);  
         }else {
-            return vnode.type(attrs);   // 函数式组件
+            return vnode.type(attrs, {slots});   // 函数式组件
         }
     }
 
@@ -340,7 +350,6 @@ export function createRenderer(renderOptions) {
         // 1. 先创建组件实例
         // 2. 给实例属性赋值
         // 3. 创建一个effect
-        
         const instance = vnode.component = createComponentInstance(vnode, parentComponent);
 
         // 2. 给实例赋值属性
@@ -472,7 +481,8 @@ export function createRenderer(renderOptions) {
     }
 
     function unmount(vnode){
-        const {shapeFlag} = vnode;
+        const {shapeFlag, transition, el} = vnode;
+        const performRemove = () => hostRemove(vnode.el);
         if(vnode.type === Fragment){
             unmountChildren(vnode.children);
         }else if(shapeFlag & ShapeFlags.COMPONENT){
@@ -480,8 +490,11 @@ export function createRenderer(renderOptions) {
         }else if(shapeFlag & ShapeFlags.TELEPORT){
             vnode.type.remove(vnode, unmountChildren);
         }else{
-            hostRemove(vnode.el);
-            vnode.el = null;
+            if(transition){
+                transition.leave(el, performRemove);
+            }else{
+                performRemove();
+            }
         }
     }
 
