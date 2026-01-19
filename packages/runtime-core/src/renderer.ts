@@ -6,7 +6,7 @@ import { queueJob } from "./scheduler";
 import { createComponentInstance, setupComponent } from "./component";
 import { invokeArray } from "./apiLifecycle";
 import { isRef } from "packages/reactivity/src/ref";
-import { useCssModule } from "vue/dist/vue.mjs";
+import { isKeepAlive } from "./components/KeepAlive";
 
 export function createRenderer(renderOptions) {
     // core中不关心如何渲染
@@ -59,7 +59,6 @@ export function createRenderer(renderOptions) {
         } else if (shapeFlag & ShapeFlags.ARRAY_CHILDREN) {
             mountChildren(children, el, parentComponent);
         }
-
         if(transition){
             transition.beforeEnter(el);
         }
@@ -91,15 +90,15 @@ export function createRenderer(renderOptions) {
         }
     }
 
-    const unmountChildren = (children) => {
+    const unmountChildren = (children, parentComponent) => {
         for(let i = 0; i < children.length; i++){
             let child = children[i];
-            unmount(child);
+            unmount(child, parentComponent);
         }
     }
 
     // vue3中分为两种 全量diff（递归diff）和快速diff（靶向更新）-> 基于模板编译的
-    const patchKeyChildren = (c1, c2, el) => {
+    const patchKeyChildren = (c1, c2, el, parentComponent) => {
         // 比较两个儿子的差异来更新el
         // [a, b, c]
         // [a, b, d, e]
@@ -144,7 +143,7 @@ export function createRenderer(renderOptions) {
         }else if(i > e2){
             if(i <= e1){
                 while(i <= e1){
-                    unmount(c1[i]);
+                    unmount(c1[i], parentComponent);
                     i++;
                 }
             }
@@ -169,7 +168,7 @@ export function createRenderer(renderOptions) {
                 const newIndex = keyToNewIndexMap.get(vnode.key);
                 if(newIndex == undefined){
                     //如果新的里面找不到，则说明老的有的要删除掉
-                    unmount(vnode);
+                    unmount(vnode, parentComponent);
                 }else{
                     // 比较前后节点的差异，更新属性和儿子
                     newIndexToOldMapIndex[newIndex - s2] = i + 1;
@@ -218,7 +217,7 @@ export function createRenderer(renderOptions) {
         if(shapeFlag & ShapeFlags.TEXT_CHILDREN){
             // 1.新为文本，老为数组
             if(prevShapeFlag & ShapeFlags.ARRAY_CHILDREN){
-                unmountChildren(c1);
+                unmountChildren(c1, parentComponent);
             }
             // 2.新老为文本
             if(c1 !== c2){
@@ -228,10 +227,10 @@ export function createRenderer(renderOptions) {
             if(prevShapeFlag & ShapeFlags.ARRAY_CHILDREN){
                 if(shapeFlag & ShapeFlags.ARRAY_CHILDREN){
                     // 3.新老都为数组,diff
-                    patchKeyChildren(c1, c2, el);
+                    patchKeyChildren(c1, c2, el, parentComponent);
                 }else{
                     // 4.老的是数组，新不是数组
-                    unmountChildren(c1);
+                    unmountChildren(c1, parentComponent);
                 }
             }else{
                 // 5.老为文本，新为空
@@ -285,7 +284,7 @@ export function createRenderer(renderOptions) {
     const updateComponentPreRender = (instance, next) => {
         instance.next = null;
         instance.vnode = next;  // instance.props
-        updateProps(instance, instance.props, next.props);
+        updateProps(instance, instance.props, next.props || {});
         // 组件更新的时候 需要更新插槽
         Object.assign(instance.slots, next.children);
     }
@@ -351,6 +350,15 @@ export function createRenderer(renderOptions) {
         // 2. 给实例属性赋值
         // 3. 创建一个effect
         const instance = vnode.component = createComponentInstance(vnode, parentComponent);
+        if(isKeepAlive(vnode)){
+            instance.ctx.renderer = {
+                createElement: hostCreateElement, // 内部需要创建一个div来缓存dom
+                move(vnode, container, anchor){ // 需要把之前渲染的dom放在容器中
+                    hostInsert(vnode.component.subTree.el, container, anchor);
+                },
+                unmount, // 如果组件切换需要将现在容器中的元素移除
+            };
+        }
 
         // 2. 给实例赋值属性
         setupComponent(instance);
@@ -404,7 +412,7 @@ export function createRenderer(renderOptions) {
         if(prevProps === nextProps) return false;
 
         // 如果属性不一致，则更新
-        return hasPropsChange(prevProps, nextProps);
+        return hasPropsChange(prevProps, nextProps || {});
         // updateProps(instance, prevProps, nextProps);  // children,对插槽更新，留下悬念
     }
 
@@ -419,7 +427,12 @@ export function createRenderer(renderOptions) {
 
     const processComponent = (n1, n2, container, anchor, parentComponent) => {
         if(n1 === null){
-            mountComponent(n2, container, anchor, parentComponent);
+            if(n2.shapeFlag & ShapeFlags.COMPONENT_KEPT_ALIVE){
+                // 需要走keepAlive中的激活方法
+                parentComponent.ctx.activate(n2, container, anchor);
+            }else{
+                mountComponent(n2, container, anchor, parentComponent);
+            }
         }else{
             // 组件的更新
             // instance.props.address = '上海'
@@ -435,7 +448,7 @@ export function createRenderer(renderOptions) {
         }
 
         if(n1 && !isSameVnode(n1, n2)){
-            unmount(n1);
+            unmount(n1, parentComponent);
             n1 = null;
         }
         const { type, shapeFlag, ref } = n2;
@@ -480,13 +493,18 @@ export function createRenderer(renderOptions) {
         }
     }
 
-    function unmount(vnode){
+    function unmount(vnode, parentComponent){
         const {shapeFlag, transition, el} = vnode;
-        const performRemove = () => hostRemove(vnode.el);
-        if(vnode.type === Fragment){
-            unmountChildren(vnode.children);
+        const performRemove = () => {
+            hostRemove(vnode.el);
+        }
+        if(shapeFlag & ShapeFlags.COMPONENT_SHOULD_KEEP_ALIVE){
+            // 需要找keepAlive走失活逻辑
+            parentComponent.ctx.deactivate(vnode);
+        }else if(vnode.type === Fragment){
+            unmountChildren(vnode.children, parentComponent);
         }else if(shapeFlag & ShapeFlags.COMPONENT){
-            unmount(vnode.component.subTree);
+            unmount(vnode.component.subTree, parentComponent);
         }else if(shapeFlag & ShapeFlags.TELEPORT){
             vnode.type.remove(vnode, unmountChildren);
         }else{
@@ -503,7 +521,7 @@ export function createRenderer(renderOptions) {
         if(vnode === null){
             // 需要移除当前容器中的dom元素
             if(container._vnode){
-                unmount(container._vnode);
+                unmount(container._vnode, null);
             }
         }else{
             //将虚拟节点变成真实节点进行渲染

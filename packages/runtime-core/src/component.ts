@@ -19,6 +19,7 @@ export function createComponentInstance(vnode, parent){
             setupState: null,
             exposed: null,
             parent,
+            ctx: {} as any, // 如果是keepAlive组件，就将dom-api放入到这个属性上
             // 所有的组件provides都一样
             provides: parent ? parent.provides : Object.create(null),
         };

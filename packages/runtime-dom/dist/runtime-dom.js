@@ -554,6 +554,8 @@ function createComponentInstance(vnode, parent) {
     setupState: null,
     exposed: null,
     parent,
+    ctx: {},
+    // 如果是keepAlive组件，就将dom-api放入到这个属性上
     // 所有的组件provides都一样
     provides: parent ? parent.provides : /* @__PURE__ */ Object.create(null)
   };
@@ -694,6 +696,76 @@ function invokeArray(fns) {
   }
 }
 
+// packages/runtime-core/src/components/KeepAlive.ts
+var KeepAlive = {
+  __isKeepAlive: true,
+  props: {
+    max: Number
+  },
+  setup(props, { slots }) {
+    const { max } = props;
+    const keys = /* @__PURE__ */ new Set();
+    const cache = /* @__PURE__ */ new Map();
+    let pendingCacheKey = null;
+    const instance = getCurrentInstance();
+    const cacheSubTree = () => {
+      cache.set(pendingCacheKey, instance.subTree);
+      console.log(cache);
+    };
+    const { move, createElement, unmount: _unmount } = instance.ctx.renderer;
+    function reset(vnode) {
+      let shapeFlag = vnode.shapeFlag;
+      if (shapeFlag & 512 /* COMPONENT_KEPT_ALIVE */) {
+        shapeFlag -= 512 /* COMPONENT_KEPT_ALIVE */;
+      }
+      if (shapeFlag & 256 /* COMPONENT_SHOULD_KEEP_ALIVE */) {
+        shapeFlag -= 256 /* COMPONENT_SHOULD_KEEP_ALIVE */;
+      }
+      vnode.shapeFlag = shapeFlag;
+    }
+    function unmount(vnode) {
+      reset(vnode);
+      _unmount(vnode);
+    }
+    function purneCacheEntry(key) {
+      keys.delete(key);
+      const cached = cache.get(key);
+      cache.delete(key);
+      unmount(cached);
+    }
+    instance.ctx.activate = function(vnode, container, anchor) {
+      move(vnode, container, anchor);
+    };
+    const storageContent = createElement("div");
+    instance.ctx.deactivate = function(vnode) {
+      move(vnode, storageContent, null);
+    };
+    onMounted(cacheSubTree);
+    onUpdated(cacheSubTree);
+    return () => {
+      const vnode = slots.default();
+      const comp = vnode.type;
+      const key = vnode.key == null ? comp : vnode.key;
+      const cacheVnode = cache.get(key);
+      pendingCacheKey = key;
+      if (cacheVnode) {
+        vnode.component = cacheVnode.component;
+        vnode.shapeFlag |= 512 /* COMPONENT_KEPT_ALIVE */;
+        keys.delete(key);
+        keys.add(key);
+      } else {
+        keys.add(key);
+        if (max && keys.size > max) {
+          purneCacheEntry(keys.values().next().value);
+        }
+      }
+      vnode.shapeFlag |= 256 /* COMPONENT_SHOULD_KEEP_ALIVE */;
+      return vnode;
+    };
+  }
+};
+var isKeepAlive = (value) => value.type.__isKeepAlive;
+
 // packages/runtime-core/src/renderer.ts
 function createRenderer(renderOptions2) {
   const {
@@ -759,13 +831,13 @@ function createRenderer(renderOptions2) {
       }
     }
   };
-  const unmountChildren = (children) => {
+  const unmountChildren = (children, parentComponent) => {
     for (let i = 0; i < children.length; i++) {
       let child = children[i];
-      unmount(child);
+      unmount(child, parentComponent);
     }
   };
-  const patchKeyChildren = (c1, c2, el) => {
+  const patchKeyChildren = (c1, c2, el, parentComponent) => {
     let i = 0;
     let e1 = c1.length - 1;
     let e2 = c2.length - 1;
@@ -802,7 +874,7 @@ function createRenderer(renderOptions2) {
     } else if (i > e2) {
       if (i <= e1) {
         while (i <= e1) {
-          unmount(c1[i]);
+          unmount(c1[i], parentComponent);
           i++;
         }
       }
@@ -820,7 +892,7 @@ function createRenderer(renderOptions2) {
         const vnode = c1[i2];
         const newIndex = keyToNewIndexMap.get(vnode.key);
         if (newIndex == void 0) {
-          unmount(vnode);
+          unmount(vnode, parentComponent);
         } else {
           newIndexToOldMapIndex[newIndex - s2] = i2 + 1;
           patch(vnode, c2[newIndex], el);
@@ -851,7 +923,7 @@ function createRenderer(renderOptions2) {
     const shapeFlag = n2.shapeFlag;
     if (shapeFlag & 8 /* TEXT_CHILDREN */) {
       if (prevShapeFlag & 16 /* ARRAY_CHILDREN */) {
-        unmountChildren(c1);
+        unmountChildren(c1, parentComponent);
       }
       if (c1 !== c2) {
         hostSetElementText(el, c2);
@@ -859,9 +931,9 @@ function createRenderer(renderOptions2) {
     } else {
       if (prevShapeFlag & 16 /* ARRAY_CHILDREN */) {
         if (shapeFlag & 16 /* ARRAY_CHILDREN */) {
-          patchKeyChildren(c1, c2, el);
+          patchKeyChildren(c1, c2, el, parentComponent);
         } else {
-          unmountChildren(c1);
+          unmountChildren(c1, parentComponent);
         }
       } else {
         if (shapeFlag & 1 /* ELEMENT */) {
@@ -900,7 +972,7 @@ function createRenderer(renderOptions2) {
   const updateComponentPreRender = (instance, next) => {
     instance.next = null;
     instance.vnode = next;
-    updateProps(instance, instance.props, next.props);
+    updateProps(instance, instance.props, next.props || {});
     Object.assign(instance.slots, next.children);
   };
   function renderComponent(instance) {
@@ -947,6 +1019,17 @@ function createRenderer(renderOptions2) {
   }
   const mountComponent = (vnode, container, anchor, parentComponent) => {
     const instance = vnode.component = createComponentInstance(vnode, parentComponent);
+    if (isKeepAlive(vnode)) {
+      instance.ctx.renderer = {
+        createElement: hostCreateElement,
+        // 内部需要创建一个div来缓存dom
+        move(vnode2, container2, anchor2) {
+          hostInsert(vnode2.component.subTree.el, container2, anchor2);
+        },
+        unmount
+        // 如果组件切换需要将现在容器中的元素移除
+      };
+    }
     setupComponent(instance);
     setupRenderEffect(instance, container, anchor);
   };
@@ -980,7 +1063,7 @@ function createRenderer(renderOptions2) {
     const { props: nextProps, children: nextChildren } = n2;
     if (prevChildren || nextChildren) return true;
     if (prevProps === nextProps) return false;
-    return hasPropsChange(prevProps, nextProps);
+    return hasPropsChange(prevProps, nextProps || {});
   };
   const updateComponent = (n1, n2) => {
     const instance = n2.component = n1.component;
@@ -991,7 +1074,11 @@ function createRenderer(renderOptions2) {
   };
   const processComponent = (n1, n2, container, anchor, parentComponent) => {
     if (n1 === null) {
-      mountComponent(n2, container, anchor, parentComponent);
+      if (n2.shapeFlag & 512 /* COMPONENT_KEPT_ALIVE */) {
+        parentComponent.ctx.activate(n2, container, anchor);
+      } else {
+        mountComponent(n2, container, anchor, parentComponent);
+      }
     } else {
       updateComponent(n1, n2);
     }
@@ -1001,7 +1088,7 @@ function createRenderer(renderOptions2) {
       return;
     }
     if (n1 && !isSameVnode(n1, n2)) {
-      unmount(n1);
+      unmount(n1, parentComponent);
       n1 = null;
     }
     const { type, shapeFlag, ref: ref3 } = n2;
@@ -1041,13 +1128,17 @@ function createRenderer(renderOptions2) {
       rawRef.value = value;
     }
   }
-  function unmount(vnode) {
+  function unmount(vnode, parentComponent) {
     const { shapeFlag, transition, el } = vnode;
-    const performRemove = () => hostRemove(vnode.el);
-    if (vnode.type === Fragment) {
-      unmountChildren(vnode.children);
+    const performRemove = () => {
+      hostRemove(vnode.el);
+    };
+    if (shapeFlag & 256 /* COMPONENT_SHOULD_KEEP_ALIVE */) {
+      parentComponent.ctx.deactivate(vnode);
+    } else if (vnode.type === Fragment) {
+      unmountChildren(vnode.children, parentComponent);
     } else if (shapeFlag & 6 /* COMPONENT */) {
-      unmount(vnode.component.subTree);
+      unmount(vnode.component.subTree, parentComponent);
     } else if (shapeFlag & 64 /* TELEPORT */) {
       vnode.type.remove(vnode, unmountChildren);
     } else {
@@ -1061,7 +1152,7 @@ function createRenderer(renderOptions2) {
   const render2 = (vnode, container) => {
     if (vnode === null) {
       if (container._vnode) {
-        unmount(container._vnode);
+        unmount(container._vnode, null);
       }
     } else {
       patch(container._vnode || null, vnode, container);
@@ -1242,11 +1333,12 @@ function resolveTransionProps(props) {
         el.classList.remove(enterFromClass);
         el.classList.add(enterToClass);
         if (!onEnter || onEnter.length <= 1) {
-          el.addEventListener("transitionEnd", resolve);
+          el.addEventListener("transitionend", resolve);
         }
       });
     },
     onLeave(el, done) {
+      debugger;
       const resolve = () => {
         el.classList.remove(leaveActiveClass);
         el.classList.add(leaveToClass);
@@ -1300,6 +1392,7 @@ var render = (vnode, container) => {
 };
 export {
   Fragment,
+  KeepAlive,
   LifeCycles,
   ReactiveEffect,
   Teleport,
@@ -1317,6 +1410,7 @@ export {
   initSolts,
   inject,
   invokeArray,
+  isKeepAlive,
   isReactive,
   isRef,
   isSameVnode,

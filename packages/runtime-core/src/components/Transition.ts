@@ -1,4 +1,3 @@
-import { getCurrentInstance } from "../component";
 import { h } from "../h";
 
 function nextFrame(fn){
@@ -30,7 +29,6 @@ export function resolveTransionProps(props){
             el.classList.add(enterActiveClass);
         },
         onEnter(el, done){
-
             const resolve = () => {
                 el.classList.remove(enterToClass);
                 el.classList.add(enterActiveClass);
@@ -45,11 +43,12 @@ export function resolveTransionProps(props){
                 el.classList.add(enterToClass);
 
                 if(!onEnter || onEnter.length <= 1){
-                    el.addEventListener('transitionEnd', resolve);
+                    el.addEventListener('transitionend', resolve);
                 }
             })
         },
         onLeave(el, done){
+            debugger
             const resolve = () => {
                 el.classList.remove(leaveActiveClass);
                 el.classList.add(leaveToClass);
