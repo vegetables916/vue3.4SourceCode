@@ -46,7 +46,6 @@ export function createRenderer(renderOptions) {
 
         // 第一次渲染的时候让虚拟节点和真实的dom创建关联 vnode.el = 真实dom
         // 第二次渲染新的vnode，可以和上一次的vnode做比对，之后更新对应的el元素，可以后续再复用这个dom元素
-    
         let el = vnode.el = hostCreateElement(type);
 
         if (props) {

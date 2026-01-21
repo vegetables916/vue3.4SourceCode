@@ -710,7 +710,6 @@ var KeepAlive = {
     const instance = getCurrentInstance();
     const cacheSubTree = () => {
       cache.set(pendingCacheKey, instance.subTree);
-      console.log(cache);
     };
     const { move, createElement, unmount: _unmount } = instance.ctx.renderer;
     function reset(vnode) {
@@ -1385,6 +1384,69 @@ var BaseTranstionImple = {
   }
 };
 
+// packages/runtime-core/src/defineAsyncComponent.ts
+function defineAsyncComponent(options) {
+  if (isFunction(options)) {
+    options = { loader: options };
+  }
+  return {
+    setup() {
+      const { loader, errorComponent, timeout, delay, loadingComponent, onError } = options;
+      const loaded = ref(false);
+      const loading = ref(false);
+      const error = ref(false);
+      let loadingTime = null;
+      if (delay) {
+        loadingTime = setTimeout(() => {
+          loading.value = true;
+        }, delay);
+      }
+      let Comp = null;
+      let attempts = 0;
+      function loadFunc() {
+        return loader().catch((err) => {
+          if (onError) {
+            return new Promise((resolve, reject) => {
+              const retry = () => resolve(loadFunc());
+              const fail = () => reject(err);
+              onError(err, retry, fail, ++attempts);
+            });
+          } else {
+            throw err;
+          }
+        });
+      }
+      loadFunc().then((comp) => {
+        Comp = comp;
+        loaded.value = true;
+      }).catch((err) => {
+        error.value = err;
+      }).finally(() => {
+        loading.value = false;
+        clearTimeout(loadingTime);
+      });
+      if (timeout) {
+        setTimeout(() => {
+          error.value = true;
+          throw new Error("\u7EC4\u4EF6\u52A0\u8F7D\u5931\u8D25");
+        }, timeout);
+      }
+      const placeholder = h("div");
+      return () => {
+        if (loaded.value) {
+          return h(Comp);
+        } else if (error.value && errorComponent) {
+          return h(errorComponent);
+        } else if (loading.value && loadingComponent) {
+          return h(loadingComponent);
+        } else {
+          return placeholder;
+        }
+      };
+    }
+  };
+}
+
 // packages/runtime-dom/src/index.ts
 var renderOptions = Object.assign({ patchProp }, nodeOps);
 var render = (vnode, container) => {
@@ -1404,6 +1466,7 @@ export {
   createRenderer,
   createVnode,
   currentInstance,
+  defineAsyncComponent,
   effect,
   getCurrentInstance,
   h,

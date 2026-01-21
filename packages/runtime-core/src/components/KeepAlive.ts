@@ -19,7 +19,6 @@ export const KeepAlive = {
 
         const cacheSubTree = () => {
             cache.set(pendingCacheKey, instance.subTree); // 缓存组件的虚拟节点，里面有组件的dom元素
-            console.log(cache);
         }
 
         // 这里是keepAlive特有的初始化方法
