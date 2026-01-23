@@ -7,6 +7,7 @@ import { createComponentInstance, setupComponent } from "./component";
 import { invokeArray } from "./apiLifecycle";
 import { isRef } from "packages/reactivity/src/ref";
 import { isKeepAlive } from "./components/KeepAlive";
+import { PatchFlags } from "packages/shared/src/patchFlags";
 
 export function createRenderer(renderOptions) {
     // core中不关心如何渲染
@@ -24,19 +25,21 @@ export function createRenderer(renderOptions) {
     } = renderOptions;
 
     const normalize = (children) => {
-        for (let i = 0; i < children.length; i++) {
-            if (typeof children[i] === 'string' || typeof children[i] === 'number') {
-                children[i] = createVnode(Text, null, String(children[i]));
+        if(Array.isArray(children)){
+            for (let i = 0; i < children.length; i++) {
+                if (typeof children[i] === 'string' || typeof children[i] === 'number') {
+                    children[i] = createVnode(Text, null, String(children[i]));
+                }
             }
         }
         return children;
     }
 
-    const mountChildren = (children, container, parentComponent) => {
+    const mountChildren = (children, container, anchor, parentComponent) => {
         normalize(children);
         for (let i = 0; i < children.length; i++) {
             // children[i]可能是纯文本
-            patch(null, children[i], container, parentComponent);
+            patch(null, children[i], container, anchor, parentComponent);
         }
     }
 
@@ -56,7 +59,7 @@ export function createRenderer(renderOptions) {
         if (shapeFlag & ShapeFlags.TEXT_CHILDREN) {
             hostSetElementText(el, children);
         } else if (shapeFlag & ShapeFlags.ARRAY_CHILDREN) {
-            mountChildren(children, el, parentComponent);
+            mountChildren(children, el, anchor, parentComponent);
         }
         if(transition){
             transition.beforeEnter(el);
@@ -74,7 +77,7 @@ export function createRenderer(renderOptions) {
             //初始化操作
             mountElement(n2, container, anchor, parentComponent);
         } else {
-            patchElement(n1, n2, container, parentComponent);
+            patchElement(n1, n2, container, anchor, parentComponent);
         }
     }
 
@@ -200,7 +203,7 @@ export function createRenderer(renderOptions) {
 
     }
 
-    const patchChildren = (n1, n2, el, parentComponent) => {
+    const patchChildren = (n1, n2, el, anchor, parentComponent) => {
         const c1 = n1.children;
         const c2 = normalize(n2.children);
         const prevShapeFlag = n1.shapeFlag;
@@ -240,23 +243,52 @@ export function createRenderer(renderOptions) {
                 // 6.老为文本，新为数组
                 // 看似执行5，实则全在计算中
                 if(shapeFlag & ShapeFlags.ARRAY_CHILDREN){
-                    mountChildren(c2, el, parentComponent);
+                    mountChildren(c2, el, anchor, parentComponent);
                 }
             }
         }
 
     }
 
-    const patchElement = (n1, n2, container, parentComponent) => {
+    const patchBlockChilren = (n1, n2, el, anchor, parentComponent) => {
+        for(let i = 0;i < n2.dynamicChildren.length;i++){
+            patch(n1.dynamicChildren[i], n2.dynamicChildren[i], el, anchor, parentComponent);
+        }
+    }
+
+    const patchElement = (n1, n2, container, anchor, parentComponent) => {
         // 1.比较元素的差异，需要复用dom元素
         // 2.比较属性和元素的子节点
         let el = n2.el = n1.el; // 对dom元素的复用
         let oldProps = n1.props || {};
         let newProps = n2.props || {};
 
-        // hostPatchProp只针对某个属性来处理 class | style | event | attr
-        patchProps(oldProps, newProps, el);
-        patchChildren(n1, n2, el, parentComponent);
+        // 在比较元素的时候，针对某个属性来去比较
+        const {patchFlag, dynamicChildren} = n2;
+        if(patchFlag){
+            if(patchFlag & PatchFlags.STYLE){
+                
+            }
+            if(patchFlag & PatchFlags.STYLE){
+    
+            }
+            if (patchFlag & PatchFlags.TEXT) {
+                // 只要文本是动态的，值比较文本
+                if (n1.children !== n2.children) {
+                    return hostSetElementText(el, n2.children);
+                }
+            }
+        }else {
+            // hostPatchProp只针对某个属性来处理 class | style | event | attr
+            patchProps(oldProps, newProps, el);
+        }
+        if(dynamicChildren){
+            // 线性比对
+            patchBlockChilren(n1, n2, el, anchor, parentComponent);
+        }else{
+            // 全量diff
+            patchChildren(n1, n2, el, anchor, parentComponent);
+        }
     }
 
     const processText = (n1, n2, container) => {
@@ -272,11 +304,11 @@ export function createRenderer(renderOptions) {
         }
     }
 
-    const processFragment = (n1, n2, container, parentComponent) => {
+    const processFragment = (n1, n2, container, anchor, parentComponent) => {
         if(n1 == null){
-            mountChildren(n2.children, container, parentComponent);
+            mountChildren(n2.children, container, anchor, parentComponent);
         }else{
-            patchChildren(n1, n2, container, parentComponent);
+            patchChildren(n1, n2, container, anchor, parentComponent);
         }
     }
 
@@ -358,7 +390,6 @@ export function createRenderer(renderOptions) {
                 unmount, // 如果组件切换需要将现在容器中的元素移除
             };
         }
-
         // 2. 给实例赋值属性
         setupComponent(instance);
 
@@ -456,7 +487,7 @@ export function createRenderer(renderOptions) {
                 processText(n1, n2, container);
                 break;
             case Fragment:
-                processFragment(n1, n2, container, parentComponent);
+                processFragment(n1, n2, container, anchor, parentComponent);
                 break;
             default:
                 if(shapeFlag & ShapeFlags.ELEMENT){

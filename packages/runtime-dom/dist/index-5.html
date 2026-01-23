@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Document</title>
+</head>
+<body>
+    <div id="app"></div>
+<script type="module">
+    // import {
+    //         createElementVNode as _createElementVNode,
+    //         toDisplayString as _toDisplayString,
+    //         openBlock as _openBlock,
+    //         createElementBlock as _createElementBlock,
+    //         render,
+    //         reactive,
+    //         toRefs,
+    //         h,
+    //     } from "/node_modules/vue/dist/vue.esm-browser.js";
+
+     import {
+            createElementVNode as _createElementVNode,
+            toDisplayString as _toDisplayString,
+            openBlock as _openBlock,
+            createElementBlock as _createElementBlock,
+            render,
+            reactive,
+            toRefs,
+            h,
+        } from "./runtime-dom.js";
+
+        const MyComponent = {
+            setup(){
+                const state = reactive({ name: 'jw'});
+                setTimeout(() => {
+                    state.name = 'handsome jw'
+                }, 2000)
+                return {
+                    ...toRefs(state),
+                }
+            },
+            render(_ctx) {
+                // proxyRefs
+                const vnode = (_openBlock(),
+                    _createElementBlock("div", null, [
+                        _createElementVNode("h1", null, "Hello Jiang"),
+                        _createElementVNode(
+                            "span",
+                            null,
+                            _toDisplayString(_ctx.name),
+                            1 /* TEXT, PROPS */ // 模板编译vue会自动加入
+                        ),
+                    ]));
+                    console.log(vnode);
+                return vnode;
+            },
+        };
+        render(h(MyComponent), app);
+</script>
+</body>
+</html>
