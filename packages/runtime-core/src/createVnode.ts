@@ -67,7 +67,11 @@ export function setupBlock(vnode){
 
 // block 有收集节点的功能
 export function createElementBlock(type, props, children, patchFlag?){
-    return setupBlock(createVnode(type, props, children, patchFlag));
+    const vnode = createVnode(type, props, children, patchFlag)
+    // if(currentBlock){
+    //     currentBlock.push(vnode);
+    // }
+    return setupBlock(vnode);
 }
 export function toDisplayString(value){
     return isString(value) 

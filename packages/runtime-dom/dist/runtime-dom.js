@@ -181,7 +181,8 @@ function setupBlock(vnode) {
   return vnode;
 }
 function createElementBlock(type, props, children, patchFlag) {
-  return setupBlock(createVnode(type, props, children, patchFlag));
+  const vnode = createVnode(type, props, children, patchFlag);
+  return setupBlock(vnode);
 }
 function toDisplayString(value) {
   return isString(value) ? value : value == null ? "" : isObject(value) ? JSON.stringify(value) : String(value);
@@ -291,6 +292,7 @@ var ReactiveEffect = class {
   deps = [];
   _depsLength = 0;
   _running = 0;
+  // 防止effect中修改响应式的值，导致死循环
   _dirtyLevel = 4 /* Dirty */;
   //创建effect是响应式的
   active = true;

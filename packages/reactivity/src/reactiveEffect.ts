@@ -1,4 +1,3 @@
-import { defineOptions } from "vue";
 import { activeEffect, triggerEffects } from "./effect";
 import { trackEffect } from "./effect";
 const targetMap = new WeakMap();//存放依赖收集的关系

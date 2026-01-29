@@ -1,0 +1,20 @@
+{
+    "name": "@vue/compiler-core",
+    "version": "workspace:*",
+    "main": "index.js",
+    "type": "module",
+    "module": "dist/compiler-core.esm-bundler.js",
+    "unpkg": "dist/compiler-core.global.js",
+    "buildOptions": {
+        "name": "VueCompilerCore",
+        "formats": [
+            "esm-bundler",
+            "esm-browser",
+            "cjs",
+            "global"
+        ]
+    },
+    "dependencies": {
+        "@vue/shared": "workspace:*"
+    }
+}

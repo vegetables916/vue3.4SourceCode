@@ -28,7 +28,6 @@ class RefImpl {
             triggerRefValue(this)
         }
     }
-
 }
 
 export function trackRefValue(ref){

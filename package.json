@@ -6,7 +6,7 @@
   "main": "index.js",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
-    "dev": "node scripts/dev.js runtime-dom -f esm"
+    "dev": "node scripts/dev.js compiler-core -f esm"
   },
   "type": "module",
   "keywords": [

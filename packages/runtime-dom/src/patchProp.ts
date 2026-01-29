@@ -13,6 +13,7 @@ export default function patchProp(el, key, preValue, nextValue){
     }else if(key == 'style'){
         return patchStyle(el, preValue, nextValue);
     }else if(/^on[^a-z]/.test(key)){
+        // 识别事件
         return patchEvent(el, key, nextValue);
     }else {
         return patchAttr(el, key, nextValue);

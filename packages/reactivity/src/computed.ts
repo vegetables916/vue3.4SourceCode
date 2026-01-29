@@ -1,6 +1,5 @@
 import { isFunction } from "@vue/shared";
 import { ReactiveEffect } from "./effect";
-import { track, trigger } from "./reactiveEffect";
 import { trackRefValue, triggerRefValue } from "./ref";
 
 class ComputedRefImpl{
@@ -8,7 +7,6 @@ class ComputedRefImpl{
     public effect
     public dep
     constructor(getter,public setter){
-        
         //我们需要创建一个effect来管理当前计算属性的dirty属性
         this.effect = new ReactiveEffect(
             ()=>getter(this._value),

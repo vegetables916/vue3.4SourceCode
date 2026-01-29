@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Document</title>
+</head>
+
+<body>
+    <div id="app"></div>
+    <script type="module">
+        // import {
+        //         createElementVNode as _createElementVNode,
+        //         toDisplayString as _toDisplayString,
+        //         openBlock as _openBlock,
+        //         createElementBlock as _createElementBlock,
+        //         render,
+        //         reactive,
+        //         toRefs,
+        //         h,
+        //     } from "/node_modules/vue/dist/vue.esm-browser.js";
+
+        import {
+            createElementVNode as _createElementVNode,
+            toDisplayString as _toDisplayString,
+            openBlock as _openBlock,
+            createElementBlock as _createElementBlock,
+            render,
+            reactive,
+            toRefs,
+            h,
+        } from "./runtime-dom.js";
+
+        const MyComponent = {
+            setup() {
+                const state = reactive({ flag: true, a: 1 });
+                setTimeout(() => {
+                    state.flag = false;
+                }, 2000)
+                return {
+                    ...toRefs(state),
+                }
+            },
+            render(_ctx) {
+                // proxyRefs
+                const vnode = (_openBlock(), _createElementBlock("div", null, [
+                    (_ctx.flag)
+                        ? (_openBlock(), _createElementBlock("p", { key: 0 }, [
+                            _createElementVNode("span", null, _toDisplayString(_ctx.a), 1 /* TEXT */)
+                        ]))
+                        : (_openBlock(), _createElementBlock("div", { key: 1 }, [
+                            _createElementVNode("span", null, _toDisplayString(_ctx.a), 1 /* TEXT */)
+                        ]))
+                ]))
+                console.log(vnode);
+                return vnode;
+            },
+        };
+        render(h(MyComponent), app);
+
+        </script>
+        <!-- 模板编译三部曲：
+            1. “语法”转化成一个对象 ast语法树   虚拟dom
+            2. 对树进行优化 （打标记）
+            2. 根据转换后的代码生成一个字符串 -->
+</body>
+
+</html>

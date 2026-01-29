@@ -57,15 +57,47 @@
         //1.计算属性具备收集能力，可以收集对应的effect，收集的依赖变化后会触发effect重新执行
         //2.计算属性维护了一个dirty属性，默认为true，稍后运行过一次会将dirty变为false
         //3.计算属性也是effect，依赖的属性会收集这个计算属性，当前值变化后，会让computedEffect里面的dirty变为ture
-        const obj = reactive({name:'steadmanYan', age:21})
-        let c = computed(() => obj.age * 2);
-        effect(() => {
-            console.log(c.value)
+        // const obj = reactive({name:'steadmanYan', age:21})
+        // let c = computed(() => obj.age * 2);
+        // effect(() => {
+        //     console.log(c.value)
+        // })
+        // setTimeout(()=>{
+        //     debugger
+        //     obj.age = 23;
+        // },2000)
+
+        const app = document.querySelector('#app');
+        const val = ref("");
+    
+        function getData(timer){
+            return new Promise((resolve, reject) => {
+                setTimeout(() => {
+                    resolve(timer);
+                }, timer)
+            })
+        }
+        let timer = 4000;
+
+        let queue = [];
+        watch(val, async () => {
+            let flag = true;
+            for(let i = 0;i<queue.length;i++){
+                queue[i]();
+            }
+            queue.push(() => (flag = false));
+            timer -= 1000;
+            let r = await getData(timer);
+            if(flag){
+                app.innerHTML = r;
+            }
         })
-        setTimeout(()=>{
-            debugger
-            obj.age = 23;
-        },2000)
+
+        setTimeout(() => {
+            val.value = 'a';
+            val.value = 'b';
+            val.value = 'c';
+        })
     </script>
 </body>
 </html>

@@ -23,7 +23,6 @@ export let activeEffect;
 function preCleanEffect(effect){
     effect._depsLength = 0
     effect._trackId++   //每次执行id都加一，如果当前同一个effect执行，id就是相同的
-
 }
 
 function postCleanEffect(effect){
@@ -39,14 +38,13 @@ export class ReactiveEffect{
     _trackId = 0    //用于记录当前effect执行了几次
     deps = []
     _depsLength = 0
-    _running = 0;
+    _running = 0; // 防止effect中修改响应式的值，导致死循环
     _dirtyLevel = DirtyLevels.Dirty
     //创建effect是响应式的
     public active = true
     //fn是用户编写的函数
     //如果fn中依赖的数据发生变化后，需要重新调用——>run()
-    constructor(public fn,public scheduler){
-    }
+    constructor(public fn,public scheduler){}
     public get dirty() {
         return this._dirtyLevel === DirtyLevels.Dirty
     }
@@ -65,7 +63,7 @@ export class ReactiveEffect{
             //每次执行前清除上一次的依赖 effect.deps
             preCleanEffect(this);
             this._running++;
-            return this.fn()    //依赖收集->state.name  state.age
+            return this.fn()    //依赖收集 -> state.name  state.age
         } finally {
             this._running--;
             postCleanEffect(this)
@@ -124,7 +122,6 @@ export function triggerEffects(dep){
         if(effect._dirtyLevel < DirtyLevels.Dirty){
             effect._dirtyLevel = DirtyLevels.Dirty
         }
-
         if(effect.scheduler){
             if(!effect._running)
                 effect.scheduler()  //->effect.run()

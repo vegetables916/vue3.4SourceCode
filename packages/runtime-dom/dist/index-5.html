@@ -32,9 +32,9 @@
 
         const MyComponent = {
             setup(){
-                const state = reactive({ name: 'jw'});
+                const state = reactive({ flag: true, a: 1});
                 setTimeout(() => {
-                    state.name = 'handsome jw'
+                    state.flag = false;
                 }, 2000)
                 return {
                     ...toRefs(state),
@@ -42,16 +42,15 @@
             },
             render(_ctx) {
                 // proxyRefs
-                const vnode = (_openBlock(),
-                    _createElementBlock("div", null, [
-                        _createElementVNode("h1", null, "Hello Jiang"),
-                        _createElementVNode(
-                            "span",
-                            null,
-                            _toDisplayString(_ctx.name),
-                            1 /* TEXT, PROPS */ // 模板编译vue会自动加入
-                        ),
-                    ]));
+                const vnode = (_openBlock(), _createElementBlock("div", null, [
+                    (_ctx.flag)
+                        ? (_openBlock(), _createElementBlock("p", { key: 0 }, [
+                            _createElementVNode("span", null, _toDisplayString(_ctx.a), 1 /* TEXT */)
+                        ]))
+                        : (_openBlock(), _createElementBlock("div", { key: 1 }, [
+                            _createElementVNode("span", null, _toDisplayString(_ctx.a), 1 /* TEXT */)
+                        ]))
+                ]))
                     console.log(vnode);
                 return vnode;
             },
